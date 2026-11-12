@@ -58,12 +58,14 @@ def test_duplicate_key_rejected(app):
                            headers=[("X-API-Key", "offline-test-key"), ("X-API-Key", "wrong")]).status_code == 401
 
 
-def test_exactly_three_endpoints(app):
+def test_exactly_five_phase3_endpoints(app):
     assert {(path, method) for path, operations in app.openapi()["paths"].items()
             for method in operations} == {
         ("/api/chat", "post"),
         ("/api/finance/add_expense", "post"),
         ("/api/telemetry/tasker", "post"),
+        ("/api/telemetry/mobile", "post"),
+        ("/api/events", "get"),
     }
 
 

@@ -1,4 +1,4 @@
-"""Servidor y orquestador de la Fase 1. Arranque con uvicorn --factory."""
+"""Servidor y orquestador de Capri, Fases 1 y 3. Arranque con uvicorn --factory."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,7 @@ from capri_core.mcp_tools.recursive_edit import RecursiveEditor, configure_edito
 from capri_core.mcp_tools.system_actions import SystemActionsStub
 from capri_core.psyche.prompt_builder import build_system_prompt
 from capri_core.telemetry.fuzzy_logic import FuzzyEngine
-from capri_core.telemetry.webhook_receiver import build_telemetry_router
+from capri_core.telemetry.webhook_receiver import EventBroker, build_telemetry_router
 from capri_core.voice.voice_engine import VoiceEngine
 
 logger = logging.getLogger(__name__)
@@ -115,7 +115,8 @@ class Orchestrator:
                 return await self._result(CognitiveResponse(text=await self._finance_reply(), provider="local-finance"))
             context = await self.memory.search(message, limit=10)
             context = [item for item in context if item.get("metadata", {}).get("domain") != "finance"]
-            system = await asyncio.to_thread(build_system_prompt, self.settings.psyche_dir, context, self.cold_boot)
+            system = await asyncio.to_thread(build_system_prompt, self.settings.psyche_dir, context, self.cold_boot,
+                                            voice_arousal_threshold=self.settings.voice_arousal_threshold)
             messages: list[dict[str, Any]] = [{"role": "user", "content": message}]
             response = await self.engine.generate(system, messages, TOOLS)
             fallback = response.fallback
@@ -196,7 +197,9 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
         else:
             memory = LocalMemory(settings.data_dir / "memory.sqlite3")
     finance = finance or FinanceManager(settings.data_dir / "finance.sqlite3")
-    fuzzy = fuzzy or FuzzyEngine(settings.timezone, settings.low_heart_rate)
+    fuzzy = fuzzy or FuzzyEngine(settings.timezone, settings.low_heart_rate,
+                                gps_jump_km=settings.gps_jump_km,
+                                gps_jump_window_seconds=settings.gps_jump_window_seconds)
     editor = editor or RecursiveEditor(settings.psyche_dir, settings.repository_dir, settings.data_dir / "psyche-audit.log")
     voice = VoiceEngine(enabled=settings.elevenlabs_enabled, api_key=settings.elevenlabs_api_key)
     actions = SystemActionsStub()
@@ -204,6 +207,7 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
     tasks: list[asyncio.Task] = []
     orchestrator = Orchestrator(settings, engine, memory, finance, editor, voice)
     backup = BackupService(memory, settings.data_dir / "backups", settings.backup_key, settings.timezone, settings.backup_hour)
+    broker = EventBroker(max_events=settings.event_max_count, ttl_seconds=settings.event_ttl_seconds)
 
     async def dispatch(result: dict[str, Any]) -> dict[str, Any]:
         deliveries = []
@@ -212,11 +216,18 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
             deliveries.append({"system": await actions.execute_intent(intent),
                                "voice": await voice.process(event.get("text", ""), force=event.get("requires_voice", False))})
         result["deliveries"] = deliveries
+        # Un solo punto de publicación para rutas y temporizador; evita duplicados.
+        result["events"] = await broker.publish(result.get("events", []))
         return result
 
     class TelemetryOrchestrator:
         async def ingest(self, payload: Any) -> dict[str, Any]:
             return await dispatch(await fuzzy.ingest(payload))
+
+        async def ingest_mobile(self, payload: Any) -> dict[str, Any]:
+            result = await fuzzy.ingest_mobile(payload)
+            app.state.last_mobile_telemetry = payload.model_dump()
+            return await dispatch(result)
 
     async def timer() -> None:
         while not stop.is_set():
@@ -249,6 +260,7 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
             yield
         finally:
             stop.set()
+            await broker.close()
             for task in tasks:
                 task.cancel()
             for task in tasks:
@@ -259,15 +271,17 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
             await memory.close()
             await engine.close()
 
-    app = FastAPI(title="Capri — Fase 1", docs_url=None, redoc_url=None, openapi_url=None,
+    app = FastAPI(title="Capri — Fase 3", docs_url=None, redoc_url=None, openapi_url=None,
                   redirect_slashes=False, lifespan=lifespan)
     app.add_middleware(APIKeyMiddleware, api_key=settings.api_key)
     app.state.settings, app.state.orchestrator = settings, orchestrator
     app.state.memory, app.state.finance, app.state.editor = memory, finance, editor
     app.state.backup, app.state.fuzzy = backup, fuzzy
     app.state.last_telemetry = None
+    app.state.last_mobile_telemetry = None
+    app.state.event_broker = broker
     app.include_router(build_finance_router(finance))
-    app.include_router(build_telemetry_router(TelemetryOrchestrator()))
+    app.include_router(build_telemetry_router(TelemetryOrchestrator(), broker=broker))
 
     @app.post("/api/chat")
     async def chat(payload: ChatInput) -> dict[str, Any]:
