@@ -1,4 +1,4 @@
-"""Interceptor local de etiquetas de voz para Capri, simulado durante Fase 1."""
+"""Metadatos acústicos del servidor; ElevenLabs y reproducción viven en el cliente."""
 from __future__ import annotations
 
 import re
@@ -27,18 +27,16 @@ class VoiceProcessResult(TypedDict):
 
 
 class VoiceEngine:
-    """Interceptar marcas de voz sin realizar llamadas de red en Fase 1."""
+    """Preparar instrucciones de voz sin sintetizar dos veces ni usar red externa."""
 
     def __init__(self, enabled: bool = False, api_key: str = "") -> None:
-        """Configurar el stub; `enabled` y la clave no activan integraciones todavía."""
+        """Mantener compatibilidad de configuración; la clave real solo la necesita el cliente."""
         self.enabled = bool(enabled)
-        # TODO(fase-2): usar la clave únicamente al integrar ElevenLabs de forma segura.
-        # Se conserva de forma privada y nunca se incluye en respuestas ni mensajes.
-        self._api_key = api_key
+        # No conservar una credencial que este proceso nunca debe enviar.
+        del api_key
 
     async def process(self, text: str, force: bool = False) -> dict[str, Any]:
-        """Extraer etiquetas de voz y devolver segmentos marcados como simulados."""
-        # TODO(fase-2): enviar los segmentos al proveedor de voz cuando corresponda.
+        """Extraer etiquetas; simulated indica únicamente que el servidor no produce audio."""
         if not isinstance(text, str):
             raise TypeError("text debe ser texto")
 
@@ -63,7 +61,7 @@ class VoiceEngine:
                 }
             )
 
-        return {"simulated": True, "segments": segments}
+        return {"simulated": True, "renderer": "client", "segments": segments}
 
 
 __all__ = ["VoiceEngine", "VoiceProcessResult", "VoiceSegment"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +95,8 @@ def build_system_prompt(
     psyche_dir: Path,
     memory_context: list[dict] | None = None,
     cold_boot: bool = False,
+    *,
+    voice_arousal_threshold: float = 0.7,
 ) -> str:
     """Construir el prompt con W++, estado y memoria claramente delimitados como datos."""
     core = _read_core_directives(Path(psyche_dir))
@@ -123,6 +126,20 @@ def build_system_prompt(
         memory_data,
         "[MEMORY_CONTEXT_DATA_END]",
     ]
+    if not math.isfinite(voice_arousal_threshold) or not -1 <= voice_arousal_threshold <= 1:
+        raise ValueError("Umbral de activación emocional inválido")
+    high_arousal = state.vad.arousal >= voice_arousal_threshold
+    sections.extend([
+        "[VOICE_DELIVERY_POLICY_BEGIN]",
+        "Las etiquetas <voice_note>texto</voice_note> y <humming>sonido</humming> son instrucciones de audio. "
+        "Mantén etiquetas completas y separa la parte visual de la parte exclusivamente acústica.",
+        ("ACTIVACIÓN_ALTA: el estado VAD validado supera el umbral de voz. "
+         "Incluye la expresión emocional en al menos una etiqueta <voice_note>texto</voice_note>. "
+         "No repitas ese contenido fuera de la etiqueta."
+         if high_arousal else
+         "ACTIVACIÓN_NORMAL: usa voice_note o humming cuando lo indiquen las directrices; no fuerces voz en cada respuesta."),
+        "[VOICE_DELIVERY_POLICY_END]",
+    ])
     if cold_boot:
         sections.extend(
             [

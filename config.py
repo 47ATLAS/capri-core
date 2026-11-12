@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -36,6 +37,11 @@ class Settings:
     backup_hour: int = 3
     elevenlabs_enabled: bool = False
     elevenlabs_api_key: str = field(default="", repr=False)
+    voice_arousal_threshold: float = 0.7
+    gps_jump_km: float = 2.0
+    gps_jump_window_seconds: float = 300.0
+    event_max_count: int = 100
+    event_ttl_seconds: float = 900.0
 
     def __post_init__(self) -> None:
         if not self.api_key or not self.api_key.strip():
@@ -54,6 +60,13 @@ class Settings:
             raise ValueError("Los intervalos deben ser positivos.")
         if not 0 <= self.backup_hour <= 23:
             raise ValueError("CAPRI_BACKUP_HOUR debe estar entre 0 y 23.")
+        if not math.isfinite(self.voice_arousal_threshold) or not -1 <= self.voice_arousal_threshold <= 1:
+            raise ValueError("CAPRI_VOICE_AROUSAL_THRESHOLD fuera de rango.")
+        if not all(math.isfinite(value) and value > 0 for value in
+                   (self.gps_jump_km, self.gps_jump_window_seconds, self.event_ttl_seconds)):
+            raise ValueError("Umbrales de GPS o retención inválidos.")
+        if not 1 <= self.event_max_count <= 10000:
+            raise ValueError("CAPRI_EVENT_MAX_COUNT fuera de rango.")
         ZoneInfo(self.timezone)
 
     @classmethod
@@ -79,4 +92,9 @@ class Settings:
             backup_hour=int(get("CAPRI_BACKUP_HOUR", "3")),
             elevenlabs_enabled=get("ELEVENLABS_ENABLED", "false").lower() in {"1", "true", "yes"},
             elevenlabs_api_key=get("ELEVENLABS_API_KEY"),
+            voice_arousal_threshold=float(get("CAPRI_VOICE_AROUSAL_THRESHOLD", "0.7")),
+            gps_jump_km=float(get("CAPRI_GPS_JUMP_KM", "2")),
+            gps_jump_window_seconds=float(get("CAPRI_GPS_JUMP_WINDOW_SECONDS", "300")),
+            event_max_count=int(get("CAPRI_EVENT_MAX_COUNT", "100")),
+            event_ttl_seconds=float(get("CAPRI_EVENT_TTL_SECONDS", "900")),
         )

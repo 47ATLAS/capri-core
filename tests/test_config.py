@@ -29,3 +29,24 @@ def test_env_file_and_process_priority(tmp_path, monkeypatch):
 def test_fake_forbidden_in_production():
     with pytest.raises(ValueError):
         Settings(api_key="test", environment="prod", cognitive_provider="fake")
+
+
+@pytest.mark.parametrize("change", [
+    {"voice_arousal_threshold": float("nan")}, {"voice_arousal_threshold": 1.1},
+    {"gps_jump_km": 0}, {"gps_jump_window_seconds": -1},
+    {"event_ttl_seconds": float("inf")}, {"event_max_count": 0},
+])
+def test_phase3_configuration_limits(change):
+    with pytest.raises(ValueError):
+        Settings(api_key="test-only", **change)
+
+
+def test_phase3_defaults_and_env_override(tmp_path, monkeypatch):
+    for key in ("CAPRI_API_KEY", "CAPRI_VOICE_AROUSAL_THRESHOLD", "CAPRI_GPS_JUMP_KM", "CAPRI_GPS_JUMP_WINDOW_SECONDS", "CAPRI_EVENT_MAX_COUNT", "CAPRI_EVENT_TTL_SECONDS"):
+        monkeypatch.delenv(key, raising=False)
+    path = tmp_path / ".env"
+    path.write_text("CAPRI_API_KEY=offline-only\nCAPRI_VOICE_AROUSAL_THRESHOLD=0.8\nCAPRI_GPS_JUMP_KM=4\n", encoding="utf-8")
+    settings = Settings.from_env(path)
+    assert settings.voice_arousal_threshold == 0.8 and settings.gps_jump_km == 4
+    assert settings.gps_jump_window_seconds == 300
+    assert settings.event_max_count == 100 and settings.event_ttl_seconds == 900
