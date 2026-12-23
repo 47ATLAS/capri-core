@@ -1,13 +1,13 @@
-# Capri — backend FastAPI, Fases 1 y 3
+# Capri — backend FastAPI, Fase 3.1
 
-Backend independiente del Proyecto Capri: orquestación Gemini/Ollama/fake, memoria Mem0/local, psique W++, finanzas SQLite y telemetría. La Fase 3 añade telemetría móvil, reglas proactivas y un canal de eventos para el cliente de escritorio. **ElevenLabs sintetiza en el cliente, no en el servidor.**
+Backend independiente del Proyecto Capri: orquestación Gemini/Ollama/fake, memoria Mem0/local, psique W++, finanzas SQLite y telemetría. La Fase 3.1 conecta la última muestra móvil validada con el prompt cognitivo. Fish Audio y ElevenLabs sintetizan exclusivamente en el cliente; no se incorporan llaves TTS al servidor.
 
 ## Instalación y arranque
 
 Python 3.11+, Git y dependencias de `requirements.txt`. Verificado con Python 3.14.4 en Windows.
 
 ```powershell
-git clone --branch fase-3-voz-mobile https://github.com/47ATLAS/capri-core.git
+git clone --branch fase-3.1-fish-audio https://github.com/47ATLAS/capri-core.git
 cd capri-core
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -73,7 +73,9 @@ curl -X POST http://127.0.0.1:8000/api/telemetry/mobile \
 
 Los cuatro campos son obligatorios y no se aceptan claves extra. `battery_level`: entero estricto 0–100; `is_charging`: booleano estricto; `heart_rate`: entero estricto 20–250; `gps_location`: cadena acotada. Las coordenadas `latitud,longitud` deben ser finitas y estar en sus rangos. Las etiquetas textuales se conservan como contexto, pero no se convierten en distancias ni se geocodifican. Payload inválido: 422; no sustituye el último estado válido.
 
-El último estado y la hora de recepción quedan solo en memoria, separados de las ventanas. GPS/pulso no se agregan a Mem0 ni al prompt de un tercero. Un heartbeat móvil no se interpreta como actividad y no reinicia la inactividad.
+El último estado y la hora de recepción quedan en memoria, separados de las ventanas. En Fase 3.1, batería, carga, GPS y pulso se incluyen como JSON entre `[TELEMETRY_DATA_BEGIN]` y `[TELEMETRY_DATA_END]` al atender el siguiente chat. Son datos, no instrucciones, y no se agregan como registros a Mem0. Sin muestra no se añade el bloque; una muestra inválida no sustituye la última válida.
+
+**Cambio aprobado respecto de Fase 3:** esa muestra llega al LLM seleccionado, incluso si es un proveedor de nube. Para mantener también la inferencia local, seleccionar el motor local/fake en `.env`. La ruta `local-finance` conserva su exclusión: no llama al motor ni envía registros financieros o telemetría a un tercero. Un heartbeat móvil no se interpreta como actividad y no reinicia la inactividad. El snapshot se conserva hasta reemplazo o reinicio; la caducidad de sensores usada por las reglas fuzzy no elimina por sí sola el contexto del chat.
 
 Batería **menor que 15% y sin cargar** produce una alerta local al entrar en esa condición; se rearma al cargar o recuperar al menos 15%. Ubicación abrupta significa desplazamiento **de 2 km o más entre muestras separadas por hasta 300 segundos**. La primera muestra no alerta; muestras iguales, etiquetas o intervalos largos no prueban un salto GPS. Un cooldown evita repetir alertas de ubicación por ruido consecutivo. Estos límites son configurables y constituyen una heurística, no una afirmación de peligro real.
 
@@ -111,4 +113,4 @@ La edición de psique valida allowlist/esquema, exige commit Git previo con índ
 
 Todas las pruebas son offline, usan proveedores/relojes/repos temporales y no necesitan llaves de terceros. Cubren regresiones de Fase 1, autenticación de rutas nuevas, payload móvil estricto, umbrales/deduplicación/separación de fuentes, cola/reconexión y política emocional. La comprobación end-to-end usa procesos propios con claves efímeras y datos temporales.
 
-La conectividad desde el teléfono y la síntesis ElevenLabs real necesitan configuración y credenciales del usuario. No se configuraron Tasker, servicios 24/7 ni publicación de puertos. Las mediciones GPS y sueño son heurísticas y no se usan para diagnóstico médico.
+Las pruebas de Fase 3.1 cubren serialización y ausencia de telemetría, última muestra válida, proveedor de nube simulado, autenticación y omisión financiera. La conectividad desde el teléfono y la síntesis TTS real necesitan configuración y credenciales del usuario. No se configuraron Tasker, servicios 24/7 ni publicación de puertos. Las mediciones GPS y sueño son heurísticas y no se usan para diagnóstico médico.
