@@ -1,4 +1,4 @@
-"""Servidor y orquestador de Capri, Fases 1 y 3. Arranque con uvicorn --factory."""
+"""Servidor y orquestador de Capri, Fase 3.1. Arranque con uvicorn --factory."""
 from __future__ import annotations
 
 import asyncio
@@ -105,7 +105,7 @@ class Orchestrator:
                     "Responde «categoría: nombre» para identificarlo.")
         return "No hay gastos recientes sin categoría, choom." if recent else "No hay gastos registrados todavía, choom."
 
-    async def chat(self, message: str) -> dict[str, Any]:
+    async def chat(self, message: str, telemetry_data: dict[str, Any] | None = None) -> dict[str, Any]:
         async with self._lock:
             category_match = re.fullmatch(r"categor[ií]a\s*:\s*(.{1,80})", message, re.I)
             if category_match and self.pending_expense_id is not None:
@@ -116,6 +116,7 @@ class Orchestrator:
             context = await self.memory.search(message, limit=10)
             context = [item for item in context if item.get("metadata", {}).get("domain") != "finance"]
             system = await asyncio.to_thread(build_system_prompt, self.settings.psyche_dir, context, self.cold_boot,
+                                            telemetry_data=telemetry_data,
                                             voice_arousal_threshold=self.settings.voice_arousal_threshold)
             messages: list[dict[str, Any]] = [{"role": "user", "content": message}]
             response = await self.engine.generate(system, messages, TOOLS)
@@ -271,7 +272,7 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
             await memory.close()
             await engine.close()
 
-    app = FastAPI(title="Capri — Fase 3", docs_url=None, redoc_url=None, openapi_url=None,
+    app = FastAPI(title="Capri — Fase 3.1", docs_url=None, redoc_url=None, openapi_url=None,
                   redirect_slashes=False, lifespan=lifespan)
     app.add_middleware(APIKeyMiddleware, api_key=settings.api_key)
     app.state.settings, app.state.orchestrator = settings, orchestrator
@@ -286,7 +287,7 @@ def create_app(settings: Settings | None = None, *, engine: FallbackEngine | Non
     @app.post("/api/chat")
     async def chat(payload: ChatInput) -> dict[str, Any]:
         try:
-            return await orchestrator.chat(payload.message)
+            return await orchestrator.chat(payload.message, app.state.last_mobile_telemetry)
         except ProviderUnavailable:
             raise HTTPException(status_code=503, detail="Motor cognitivo no disponible; revisa el proveedor local.") from None
         except Exception:
